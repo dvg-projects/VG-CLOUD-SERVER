@@ -20,7 +20,7 @@ public class FileController {
     @PostMapping("/upload")
     public String upload(@RequestParam("file") MultipartFile file) {
         try {
-            String nombreLimpio = file.getOriginalFilename();
+            String nombreLimpio = System.currentTimeMillis() + "_" + file.getOriginalFilename();
 
             // 2. CREACIÓN MANUAL DE LA CARPETA
             java.io.File carpeta = new java.io.File(RUTA_BASE);
@@ -33,16 +33,73 @@ public class FileController {
             String rutaFinal = RUTA_BASE + nombreLimpio;
             java.io.File destino = new java.io.File(rutaFinal);
 
-            System.out.println("🚀 RUTA ABSOLUTA DESTINO: " + destino.getAbsolutePath());
+            System.out.println("RUTA ABSOLUTA DESTINO: " + destino.getAbsolutePath());
 
-            // 4. USAR EL MÉTODO TRADICIONAL DE COPIA (A veces transferTo da problemas en discos montados)
+            // 4. Copiamos el archivo.
             java.nio.file.Files.copy(
                     file.getInputStream(),
                     destino.toPath(),
                     java.nio.file.StandardCopyOption.REPLACE_EXISTING
             );
 
+            // 4.1. CONVERSIÓN de archivos .heic o .heif de imágenes en iOS al estándar .jpg mediante
+            // ffmpeg (instalado en el servidor Ubuntu). Así al pillar un archivo desde un Android, no da ningún "jari".
+
+            String lower = nombreLimpio.toLowerCase();
+
+            // Ubicación de ffmpeg para que SpringBoot no se pierda, que es un cachondete.
+            String ffmpegPath = "/usr/bin/ffmpeg";
+
+            // .HEIC o .HEIF a .JPG (FOTO)
+            if (lower.endsWith(".heic") || lower.endsWith(".heif")) {
+
+                String output = nombreLimpio.replaceAll("\\.(heic|heif)", ".jpg");
+                String rutaSalida = RUTA_BASE + output;
+
+                ProcessBuilder pb = new ProcessBuilder(
+                        ffmpegPath,
+                        "-i", rutaFinal,
+                        rutaSalida
+                );
+
+                pb.redirectErrorStream(true); // Redirigimos el flujo de la terminal de Ubuntu en la que ejecutamos
+                                              // ffmpeg para ver posibles errores en este flujo.
+                Process process = pb.start();
+                process.waitFor(); // Esperamos a que el flujo de ffmpeg termine.
+
+                destino.delete(); // Borramos el archivo original, porque ya está convertido.
+
+            } // MOV a MP4 (VÍDEO)
+            else if (lower.endsWith(".mov")) {
+
+                String output = nombreLimpio.replace(".mov", ".mp4");
+                String rutaSalida = RUTA_BASE + output;
+
+                // Le damos al ProcessBuilder los "ingredientes" para construir el comando Linux para
+                // transformar dicho archivo. Algo equivalente a:
+                // "ffmpeg -i input.mov -c:v libx264 -c:a aac output.mp4", donde:
+                //      ffmpeg -> ffmpegPath, es decir, la ubicación del programa ffmpeg.
+                //      -i, rutaFinal -> -i input.mov, es decir, el archivo de ENTRADA.
+                //      -c:v, libx264 -> Codec y conversión a H264 ESENCIAL para compatibilidad Android -> iOS.
+                //      -c:a, aac -> Convertimos el audio (c:a) al estandar universal -> "aac".
+                ProcessBuilder pb = new ProcessBuilder(
+                        ffmpegPath,
+                        "-i", rutaFinal,
+                        "-c:v", "libx264",
+                        "-c:a", "aac",
+                        rutaSalida
+                );
+
+                pb.redirectErrorStream(true); // Redirigimos el flujo de la terminal de Ubuntu en la que ejecutamos
+                                              // ffmpeg para ver posibles errores en este flujo.
+                Process process = pb.start();
+                process.waitFor(); // Esperamos a que el flujo de ffmpeg termine.
+
+                destino.delete(); // Borramos el archivo original, porque ya está convertido.
+            }
+
             return "OK";
+
         } catch (Exception e) {
             e.printStackTrace();
             return "Error: " + e.getMessage();
