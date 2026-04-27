@@ -3,11 +3,16 @@ package com.java_controller;
 import org.springframework.core.io.Resource;
 import org.springframework.core.io.UrlResource;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.util.Arrays;
 import java.util.List;
 
 @RestController
@@ -17,85 +22,59 @@ public class FileController {
     // 1. FORZAMOS la barra al final del String
     private final String RUTA_BASE = "/mnt/hdd/archivos/";
 
-    @PostMapping("/upload")
-    public String upload(@RequestParam("file") MultipartFile file) {
-        try {
-            String nombreLimpio = System.currentTimeMillis() + "_" + file.getOriginalFilename();
+    // Función auxiliar para obtener la ruta de la carpeta del usuario y evitar que "escape" de ella
+    // Cualquier intento de "hackeo" para ir hacia arriba en la jerarquía de Ubuntu se vería truncado por esta función.
+    private Path getUsuarioPath(String usuario) {
+        if (usuario == null || usuario.trim().isEmpty() || usuario.contains("..")) {
+            throw new IllegalArgumentException("Usuario no válido");
+        }
+        return Paths.get(RUTA_BASE, usuario).normalize();
+    }
 
-            // 2. CREACIÓN MANUAL DE LA CARPETA
-            java.io.File carpeta = new java.io.File(RUTA_BASE);
-            if (!carpeta.exists()) {
-                boolean creada = carpeta.mkdirs();
-                System.out.println("¿Carpeta creada ahora?: " + creada);
+    // 1. SUBIR ARCHIVO
+    @PostMapping("/upload")
+    public String upload(@RequestParam("file") MultipartFile file, @RequestParam("usuario") String usuario) {
+        try {
+
+            // Primero, si el usuario es nuevo, y no tiene directorio lo creamos.
+            Path carpetaUsuario = getUsuarioPath(usuario);
+            if (!Files.exists(carpetaUsuario)) {
+                Files.createDirectories(carpetaUsuario);
             }
 
-            // 3. CONCATENACIÓN MANUAL PURA (Sin confiar en constructores automáticos)
-            String rutaFinal = RUTA_BASE + nombreLimpio;
-            java.io.File destino = new java.io.File(rutaFinal);
+            String nombreLimpio = System.currentTimeMillis() + "_" + file.getOriginalFilename();
+            Path destino = carpetaUsuario.resolve(nombreLimpio); // .resolve para contactenar rutas en Java de manera "elegante y moderna".
 
-            System.out.println("RUTA ABSOLUTA DESTINO: " + destino.getAbsolutePath());
+            Files.copy(file.getInputStream(), destino, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
 
-            // 4. Copiamos el archivo.
-            java.nio.file.Files.copy(
-                    file.getInputStream(),
-                    destino.toPath(),
-                    java.nio.file.StandardCopyOption.REPLACE_EXISTING
-            );
-
-            // 4.1. CONVERSIÓN de archivos .heic o .heif de imágenes en iOS al estándar .jpg mediante
-            // ffmpeg (instalado en el servidor Ubuntu). Así al pillar un archivo desde un Android, no da ningún "jari".
-
+            // --- PROCESAMIENTO FFMPEG ---
+            // Convertimos ficheros a formatos convencionales para que estos sean visualizables tanto en Android como en iOS.
             String lower = nombreLimpio.toLowerCase();
-
-            // Ubicación de ffmpeg para que SpringBoot no se pierda, que es un cachondete.
             String ffmpegPath = "/usr/bin/ffmpeg";
 
-            // .HEIC o .HEIF a .JPG (FOTO)
             if (lower.endsWith(".heic") || lower.endsWith(".heif")) {
-
                 String output = nombreLimpio.replaceAll("\\.(heic|heif)", ".jpg");
-                String rutaSalida = RUTA_BASE + output;
+                Path rutaSalida = carpetaUsuario.resolve(output);
 
-                ProcessBuilder pb = new ProcessBuilder(
-                        ffmpegPath,
-                        "-i", rutaFinal,
-                        rutaSalida
-                );
-
-                pb.redirectErrorStream(true); // Redirigimos el flujo de la terminal de Ubuntu en la que ejecutamos
-                                              // ffmpeg para ver posibles errores en este flujo.
+                ProcessBuilder pb = new ProcessBuilder(ffmpegPath, "-i", destino.toString(), rutaSalida.toString());
+                pb.redirectErrorStream(true);
                 Process process = pb.start();
-                process.waitFor(); // Esperamos a que el flujo de ffmpeg termine.
+                process.waitFor();
 
-                destino.delete(); // Borramos el archivo original, porque ya está convertido.
-
-            } // MOV a MP4 (VÍDEO)
-            else if (lower.endsWith(".mov")) {
-
+                Files.delete(destino);
+            } else if (lower.endsWith(".mov")) {
                 String output = nombreLimpio.replace(".mov", ".mp4");
-                String rutaSalida = RUTA_BASE + output;
+                Path rutaSalida = carpetaUsuario.resolve(output);
 
-                // Le damos al ProcessBuilder los "ingredientes" para construir el comando Linux para
-                // transformar dicho archivo. Algo equivalente a:
-                // "ffmpeg -i input.mov -c:v libx264 -c:a aac output.mp4", donde:
-                //      ffmpeg -> ffmpegPath, es decir, la ubicación del programa ffmpeg.
-                //      -i, rutaFinal -> -i input.mov, es decir, el archivo de ENTRADA.
-                //      -c:v, libx264 -> Codec y conversión a H264 ESENCIAL para compatibilidad Android -> iOS.
-                //      -c:a, aac -> Convertimos el audio (c:a) al estandar universal -> "aac".
                 ProcessBuilder pb = new ProcessBuilder(
-                        ffmpegPath,
-                        "-i", rutaFinal,
-                        "-c:v", "libx264",
-                        "-c:a", "aac",
-                        rutaSalida
+                        ffmpegPath, "-i", destino.toString(),
+                        "-c:v", "libx264", "-c:a", "aac", rutaSalida.toString()
                 );
-
-                pb.redirectErrorStream(true); // Redirigimos el flujo de la terminal de Ubuntu en la que ejecutamos
-                                              // ffmpeg para ver posibles errores en este flujo.
+                pb.redirectErrorStream(true);
                 Process process = pb.start();
-                process.waitFor(); // Esperamos a que el flujo de ffmpeg termine.
+                process.waitFor();
 
-                destino.delete(); // Borramos el archivo original, porque ya está convertido.
+                Files.delete(destino);
             }
 
             return "OK";
@@ -106,25 +85,86 @@ public class FileController {
         }
     }
 
+    // 2. LISTAR ARCHIVOS (Filtrado por usuario, de ahí que pidamos su nombre)
     @GetMapping
-    public List<String> list() {
-        java.io.File carpeta = new java.io.File(RUTA_BASE);
-        String[] lista = carpeta.list();
-        return lista != null ? java.util.Arrays.asList(lista) : java.util.List.of();
+    public List<String> list(@RequestParam("usuario") String usuario) {
+        try {
+            Path carpetaUsuario = getUsuarioPath(usuario);
+            if (!Files.exists(carpetaUsuario)) {
+                return List.of();
+            }
+            String[] lista = carpetaUsuario.toFile().list();
+            return lista != null ? Arrays.asList(lista) : List.of();
+        } catch (Exception e) {
+            return List.of();
+        }
     }
 
+    // 3. DESCARGAR ARCHIVO (Limitado a su carpeta)
     @GetMapping("/{filename}")
-    public ResponseEntity<Resource> getFile(@PathVariable String filename) throws IOException {
-        // Concatenación manual aquí también
-        java.io.File archivo = new java.io.File(RUTA_BASE + filename);
+    public ResponseEntity<Resource> getFile(@PathVariable String filename, @RequestParam("usuario") String usuario) throws IOException {
+        Path carpetaUsuario = getUsuarioPath(usuario);
+        Path archivoPath = carpetaUsuario.resolve(filename).normalize();
 
-        if (!archivo.exists()) {
+        // Seguridad: Verificamos que el archivo resultante sigue estando dentro de la carpeta del usuario
+        if (!archivoPath.startsWith(carpetaUsuario) || !Files.exists(archivoPath)) {
             return ResponseEntity.notFound().build();
         }
 
-        Resource resource = new UrlResource(archivo.toURI());
+        Resource resource = new UrlResource(archivoPath.toUri());
         return ResponseEntity.ok()
                 .header(HttpHeaders.CONTENT_DISPOSITION, "inline; filename=\"" + filename + "\"")
                 .body(resource);
+    }
+
+    // 4. CREAR DIRECTORIO (Aguas abajo de su usuario)
+    @PostMapping("/folder")
+    public ResponseEntity<String> createFolder(@RequestParam("usuario") String usuario, @RequestParam("folderName") String folderName) {
+        try {
+            Path carpetaUsuario = getUsuarioPath(usuario);
+            Path nuevaCarpeta = carpetaUsuario.resolve(folderName).normalize();
+
+            if (!nuevaCarpeta.startsWith(carpetaUsuario)) {
+                return ResponseEntity.status(HttpStatus.FORBIDDEN).body("Acción no permitida");
+            }
+
+            Files.createDirectories(nuevaCarpeta);
+            return ResponseEntity.ok("Carpeta creada");
+        } catch (Exception e) {
+            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body("Error: " + e.getMessage());
+        }
+    }
+
+    // 5. BORRAR ARCHIVO O DIRECTORIO RECURSIVAMENTE
+    @DeleteMapping("/delete")
+    public ResponseEntity<String> delete(@RequestParam("usuario") String usuario, @RequestParam("filename") String filename) {
+        try {
+            Path carpetaUsuario = getUsuarioPath(usuario);
+            Path destino = carpetaUsuario.resolve(filename).normalize();
+
+            // Medida de seguridad por si lo que fuese, la variable que representa al destino "viajase vacía", y el directorio a eliminar por
+            // lo tanto acabase apuntando a nuestro directorio de usuario, evitar borrarlo.
+            if (destino.equals(carpetaUsuario)) {
+                return ResponseEntity.status(HttpStatus.FORBIDDEN).body("No puedes borrar tu carpeta raíz");
+            }
+
+            // Seguridad: Verificamos que el archivo resultante sigue estando dentro de la carpeta del usuario
+            if (!destino.startsWith(carpetaUsuario) || !Files.exists(destino)) {
+                return ResponseEntity.status(HttpStatus.FORBIDDEN).body("Acción no permitida o archivo no existe");
+            }
+
+            // BORRADO RECURSIVO
+            // Caminamos por el árbol de archivos desde el archivo/carpeta seleccionado
+            Files.walk(destino)
+                    // Ordenamos en reversa para borrar primero los archivos y luego las carpetas que los contenían
+                    .sorted(java.util.Comparator.reverseOrder())
+                    .map(Path::toFile)
+                    .forEach(java.io.File::delete);
+
+            return ResponseEntity.ok("Borrado exitosamente");
+        } catch (Exception e) {
+            e.printStackTrace();
+            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body("Error: " + e.getMessage());
+        }
     }
 }
