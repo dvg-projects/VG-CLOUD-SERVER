@@ -31,7 +31,7 @@ public class FileController {
         return Paths.get(RUTA_BASE, usuario).normalize();
     }
 
-    // 1. SUBIR ARCHIVO
+    // 2. SUBIR ARCHIVO
     @PostMapping("/upload")
     public String upload(@RequestParam("file") MultipartFile file, @RequestParam("usuario") String usuario) {
         try {
@@ -85,7 +85,7 @@ public class FileController {
         }
     }
 
-    // 2. LISTAR ARCHIVOS (Filtrado por usuario, de ahí que pidamos su nombre)
+    // 3. LISTAR ARCHIVOS (Filtrado por usuario, de ahí que pidamos su nombre)
     @GetMapping
     public List<String> list(@RequestParam("usuario") String usuario) {
         try {
@@ -100,7 +100,7 @@ public class FileController {
         }
     }
 
-    // 3. DESCARGAR ARCHIVO (Limitado a su carpeta)
+    // 4. DESCARGAR ARCHIVO (Limitado a su carpeta)
     @GetMapping("/{filename}")
     public ResponseEntity<Resource> getFile(@PathVariable String filename, @RequestParam("usuario") String usuario) throws IOException {
         Path carpetaUsuario = getUsuarioPath(usuario);
@@ -117,7 +117,7 @@ public class FileController {
                 .body(resource);
     }
 
-    // 4. CREAR DIRECTORIO (Aguas abajo de su usuario)
+    // 5. CREAR DIRECTORIO (Aguas abajo de su usuario)
     @PostMapping("/folder")
     public ResponseEntity<String> createFolder(@RequestParam("usuario") String usuario, @RequestParam("folderName") String folderName) {
         try {
@@ -135,7 +135,7 @@ public class FileController {
         }
     }
 
-    // 5. BORRAR ARCHIVO O DIRECTORIO RECURSIVAMENTE
+    // 6. BORRAR ARCHIVO O DIRECTORIO RECURSIVAMENTE
     @DeleteMapping("/delete")
     public ResponseEntity<String> delete(@RequestParam("usuario") String usuario, @RequestParam("filename") String filename) {
         try {

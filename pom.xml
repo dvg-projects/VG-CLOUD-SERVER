@@ -43,6 +43,8 @@
 	</dependencies>
 
 	<build>
+		<!-- Fuerza a Maven a que el archivo .jar compilado se llame SIEMPRE igual, para evitar conflictos con el servicio de Ubuntu asiciado -->
+    	<finalName>app-service</finalName>
 		<plugins>
 			<plugin>
 				<groupId>org.springframework.boot</groupId>
