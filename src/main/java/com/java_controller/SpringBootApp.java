@@ -11,3 +11,10 @@ public class SpringBootApp {
     }
 
 }
+
+// NOTA: Si modificamos el código de nuestro servidor SpringBoot (ya sea esta clase, FileController, o cualquier otro archivo
+// existente o por añadir), podemos usar:
+
+// ./mvnw clean package -DskipTests ---> Empaquetar backend
+// sudo systemctl restart <servicio_springboot> ----> Para reiniciar el servicio
+// sudo systemctl status <servicio_springboot> ----> Para comprobar estado del servicio y ver si funciona o a "cascado"
