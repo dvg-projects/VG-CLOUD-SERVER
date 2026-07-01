@@ -121,7 +121,17 @@ public class FileController {
         }
 
         Resource resource = new UrlResource(filePath.toUri());
+
+        // Hacemos que Java lea la extensión (ej: ".mp3") y averigue que su tipo es "audio/mpeg", o el formato que sea...
+        String contentType = Files.probeContentType(filePath);
+
+        // En caso de que el tipo de fichero NO SEA RECONOCIDO, lo mandamos en un formato "seguro".
+        if (contentType == null) {
+            contentType = "application/octet-stream";
+        }
+
         return ResponseEntity.ok()
+                .contentType(MediaType.parseMediaType(contentType)) // Le pasamos el contenido correspondiente al tipo de fichero leído.
                 .header(HttpHeaders.CONTENT_DISPOSITION, "inline; filename=\"" + filename + "\"")
                 .body(resource);
     }
